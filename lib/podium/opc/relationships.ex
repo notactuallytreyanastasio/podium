@@ -49,9 +49,6 @@ defmodule Podium.OPC.Relationships do
   """
   @spec from_xml(String.t()) :: t()
   def from_xml(xml) when is_binary(xml) do
-    # Note: uses regex rather than an XML parser because sweet_xml is test-only
-    # and .rels files have a trivially simple schema (flat list of Relationship
-    # elements with fixed attributes).
     ~r/<Relationship\s+Id="([^"]+)"\s+Type="([^"]+)"\s+Target="([^"]+)"(?:\s+TargetMode="([^"]+)")?/
     |> Regex.scan(xml)
     |> Enum.map(&parse_relationship/1)

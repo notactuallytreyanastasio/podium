@@ -59,9 +59,6 @@ defmodule Podium.OPC.ContentTypes do
   """
   @spec from_parts(%{String.t() => binary()}) :: t()
   def from_parts(parts) when is_map(parts) do
-    # Note: uses regex rather than an XML parser because sweet_xml is test-only
-    # and the [Content_Types].xml schema is trivially simple (flat list of
-    # Default/Override elements with fixed attributes).
     xml =
       parts
       |> Map.fetch!("[Content_Types].xml")

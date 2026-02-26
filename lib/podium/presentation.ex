@@ -177,7 +177,6 @@ defmodule Podium.Presentation do
     }
   end
 
-  # These match on ZIP entry paths, not XML content.
   defp strip_template_parts(parts) do
     Map.reject(parts, fn {path, _} -> strippable_part?(path) end)
   end
@@ -1015,7 +1014,6 @@ defmodule Podium.Presentation do
       ~s(</p:presentation>)
   end
 
-  # For custom templates: preserve the original XML structure and inject slide refs
   defp build_custom_presentation_xml(original_xml, prs) do
     original_xml
     |> strip_existing_slide_id_list()
