@@ -41,6 +41,25 @@ defmodule Podium.OPC.Relationships do
   end
 
   @doc """
+  Parses relationships from a `.rels` XML string.
+
+  Extracts all `Relationship` elements and sets `next_id` to one past the
+  highest existing rId. Handles both internal and external (`TargetMode="External"`)
+  relationships.
+  """
+  @spec from_xml(String.t()) :: t()
+  def from_xml(xml) when is_binary(xml) do
+    ~r/<Relationship\s+Id="([^"]+)"\s+Type="([^"]+)"\s+Target="([^"]+)"(?:\s+TargetMode="([^"]+)")?/
+    |> Regex.scan(xml)
+    |> Enum.map(&parse_relationship/1)
+    |> from_list()
+  end
+
+  defp parse_relationship([_, id, type, target, "External"]), do: {id, type, target, true}
+  defp parse_relationship([_, id, type, target, _]), do: {id, type, target}
+  defp parse_relationship([_, id, type, target]), do: {id, type, target}
+
+  @doc """
   Adds a relationship and returns {updated_rels, rId}.
   """
   @spec add(t(), String.t(), String.t(), boolean()) :: {t(), String.t()}

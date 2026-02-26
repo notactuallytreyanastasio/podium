@@ -748,10 +748,10 @@ defmodule Podium.PlaceholderTest do
   end
 
   describe "error cases" do
-    test "raises on unknown layout index > 11" do
+    test "raises on unknown placeholder for custom layout index" do
       slide = Podium.Slide.new(99)
 
-      assert_raise ArgumentError, ~r/unknown layout index/, fn ->
+      assert_raise ArgumentError, ~r/unknown placeholder/, fn ->
         Podium.set_placeholder(slide, :title, "Should fail")
       end
     end

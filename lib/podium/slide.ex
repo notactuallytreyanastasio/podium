@@ -480,9 +480,7 @@ defmodule Podium.Slide do
   def layout_atom(10), do: :title_vertical_text
   def layout_atom(11), do: :vertical_title_text
 
-  def layout_atom(n) when is_integer(n) do
-    raise ArgumentError, "unknown layout index #{n}; expected 1..11"
-  end
+  def layout_atom(n) when is_integer(n), do: :custom
 
   defp resolve_opts(opts, slide_width, slide_height) do
     opts
