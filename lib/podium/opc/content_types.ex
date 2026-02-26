@@ -52,6 +52,30 @@ defmodule Podium.OPC.ContentTypes do
   end
 
   @doc """
+  Parses content types from a template's `[Content_Types].xml` part.
+
+  This allows loading content types from an arbitrary `.pptx` template
+  instead of using the hardcoded defaults from `from_template/0`.
+  """
+  @spec from_parts(%{String.t() => binary()}) :: t()
+  def from_parts(parts) when is_map(parts) do
+    # Note: uses regex rather than an XML parser because sweet_xml is test-only
+    # and the [Content_Types].xml schema is trivially simple (flat list of
+    # Default/Override elements with fixed attributes).
+    xml = Map.fetch!(parts, "[Content_Types].xml") |> to_string()
+
+    defaults =
+      Regex.scan(~r/<Default\s+Extension="([^"]+)"\s+ContentType="([^"]+)"/, xml)
+      |> Map.new(fn [_, ext, ct] -> {ext, ct} end)
+
+    overrides =
+      Regex.scan(~r/<Override\s+PartName="([^"]+)"\s+ContentType="([^"]+)"/, xml)
+      |> Map.new(fn [_, part, ct] -> {part, ct} end)
+
+    %__MODULE__{defaults: defaults, overrides: overrides}
+  end
+
+  @doc """
   Adds an override content type for a specific part.
   """
   @spec add_override(t(), String.t(), String.t()) :: t()

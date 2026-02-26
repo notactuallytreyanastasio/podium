@@ -37,6 +37,12 @@ defmodule Podium.OPC.Package do
   end
 
   @doc """
+  Reads a custom .pptx template from the given path.
+  """
+  @spec read_template(String.t()) :: {:ok, %{String.t() => binary()}} | {:error, term()}
+  def read_template(path) when is_binary(path), do: read(path)
+
+  @doc """
   Writes a map of %{path => binary} as a .pptx (ZIP) file.
   """
   @spec write(%{String.t() => binary()}, String.t()) :: :ok | {:error, term()}
