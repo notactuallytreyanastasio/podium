@@ -726,4 +726,35 @@ defmodule Podium.SlideTest do
       refute slide_xml =~ ~s(algn="ctr")
     end
   end
+
+  describe "layout_atom/1" do
+    test "returns known atoms for indices 1-11" do
+      assert Podium.Slide.layout_atom(1) == :title_slide
+      assert Podium.Slide.layout_atom(2) == :title_content
+      assert Podium.Slide.layout_atom(3) == :section_header
+      assert Podium.Slide.layout_atom(4) == :two_content
+      assert Podium.Slide.layout_atom(5) == :comparison
+      assert Podium.Slide.layout_atom(6) == :title_only
+      assert Podium.Slide.layout_atom(7) == :blank
+      assert Podium.Slide.layout_atom(8) == :content_caption
+      assert Podium.Slide.layout_atom(9) == :picture_caption
+      assert Podium.Slide.layout_atom(10) == :title_vertical_text
+      assert Podium.Slide.layout_atom(11) == :vertical_title_text
+    end
+
+    test "returns :custom for indices > 11" do
+      assert Podium.Slide.layout_atom(12) == :custom
+      assert Podium.Slide.layout_atom(25) == :custom
+      assert Podium.Slide.layout_atom(73) == :custom
+      assert Podium.Slide.layout_atom(99) == :custom
+    end
+
+    test "returns :custom for index 0" do
+      assert Podium.Slide.layout_atom(0) == :custom
+    end
+
+    test "returns :custom for negative indices" do
+      assert Podium.Slide.layout_atom(-1) == :custom
+    end
+  end
 end

@@ -62,14 +62,19 @@ defmodule Podium.OPC.ContentTypes do
     # Note: uses regex rather than an XML parser because sweet_xml is test-only
     # and the [Content_Types].xml schema is trivially simple (flat list of
     # Default/Override elements with fixed attributes).
-    xml = Map.fetch!(parts, "[Content_Types].xml") |> to_string()
+    xml =
+      parts
+      |> Map.fetch!("[Content_Types].xml")
+      |> to_string()
 
     defaults =
-      Regex.scan(~r/<Default\s+Extension="([^"]+)"\s+ContentType="([^"]+)"/, xml)
+      ~r/<Default\s+Extension="([^"]+)"\s+ContentType="([^"]+)"/
+      |> Regex.scan(xml)
       |> Map.new(fn [_, ext, ct] -> {ext, ct} end)
 
     overrides =
-      Regex.scan(~r/<Override\s+PartName="([^"]+)"\s+ContentType="([^"]+)"/, xml)
+      ~r/<Override\s+PartName="([^"]+)"\s+ContentType="([^"]+)"/
+      |> Regex.scan(xml)
       |> Map.new(fn [_, part, ct] -> {part, ct} end)
 
     %__MODULE__{defaults: defaults, overrides: overrides}

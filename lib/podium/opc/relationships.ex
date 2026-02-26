@@ -52,19 +52,15 @@ defmodule Podium.OPC.Relationships do
     # Note: uses regex rather than an XML parser because sweet_xml is test-only
     # and .rels files have a trivially simple schema (flat list of Relationship
     # elements with fixed attributes).
-    rels =
-      Regex.scan(
-        ~r/<Relationship\s+Id="([^"]+)"\s+Type="([^"]+)"\s+Target="([^"]+)"(?:\s+TargetMode="([^"]+)")?/,
-        xml
-      )
-      |> Enum.map(fn
-        [_, id, type, target, "External"] -> {id, type, target, true}
-        [_, id, type, target, _] -> {id, type, target}
-        [_, id, type, target] -> {id, type, target}
-      end)
-
-    from_list(rels)
+    ~r/<Relationship\s+Id="([^"]+)"\s+Type="([^"]+)"\s+Target="([^"]+)"(?:\s+TargetMode="([^"]+)")?/
+    |> Regex.scan(xml)
+    |> Enum.map(&parse_relationship/1)
+    |> from_list()
   end
+
+  defp parse_relationship([_, id, type, target, "External"]), do: {id, type, target, true}
+  defp parse_relationship([_, id, type, target, _]), do: {id, type, target}
+  defp parse_relationship([_, id, type, target]), do: {id, type, target}
 
   @doc """
   Adds a relationship and returns {updated_rels, rId}.

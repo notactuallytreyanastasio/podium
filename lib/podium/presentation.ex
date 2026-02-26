@@ -25,6 +25,7 @@ defmodule Podium.Presentation do
   alias Podium.OPC.{Constants, ContentTypes, Package, Relationships}
 
   @template_width 9_144_000
+  @slide_rel_type Constants.rt(:slide)
 
   defstruct [
     :template_parts,
@@ -112,34 +113,28 @@ defmodule Podium.Presentation do
   end
 
   defp new_from_custom(template_path, opts) do
-    {:ok, parts} = Package.read_template(template_path)
+    {:ok, raw_parts} = Package.read_template(template_path)
 
-    # Parse content types and rels from the template instead of hardcoding
-    content_types = ContentTypes.from_parts(parts)
-
-    pres_rels_xml = Map.get(parts, "ppt/_rels/presentation.xml.rels", "")
-    pres_rels = Relationships.from_xml(pres_rels_xml)
-
-    # Parse slide dimensions from template's presentation.xml
-    pres_xml = Map.get(parts, "ppt/presentation.xml", "")
+    pres_xml = Map.get(raw_parts, "ppt/presentation.xml", "")
     {parsed_width, parsed_height} = parse_slide_dimensions(pres_xml)
 
-    slide_width = Units.to_emu(Keyword.get(opts, :slide_width, parsed_width))
-    slide_height = Units.to_emu(Keyword.get(opts, :slide_height, parsed_height))
-
-    # Strip existing slides, charts, and embeddings from parts
-    {parts, content_types, pres_rels} = strip_existing_slides(parts, content_types, pres_rels)
+    {stripped_parts, stripped_ct, stripped_rels} =
+      strip_existing_slides(
+        raw_parts,
+        ContentTypes.from_parts(raw_parts),
+        raw_parts |> Map.get("ppt/_rels/presentation.xml.rels", "") |> Relationships.from_xml()
+      )
 
     %__MODULE__{
-      template_parts: parts,
-      content_types: content_types,
+      template_parts: stripped_parts,
+      content_types: stripped_ct,
       original_presentation_xml: pres_xml,
-      pres_rels: pres_rels,
-      slide_width: slide_width,
-      slide_height: slide_height,
+      pres_rels: stripped_rels,
+      slide_width: opts |> Keyword.get(:slide_width, parsed_width) |> Units.to_emu(),
+      slide_height: opts |> Keyword.get(:slide_height, parsed_height) |> Units.to_emu(),
       template_width: parsed_width,
       core_properties: build_core_properties(opts),
-      placeholder_positions: TemplatePlaceholders.resolve_positions(parts)
+      placeholder_positions: TemplatePlaceholders.resolve_positions(stripped_parts)
     }
   end
 
@@ -166,54 +161,49 @@ defmodule Podium.Presentation do
   end
 
   defp parse_slide_dimensions(pres_xml) do
-    case Regex.run(~r/<p:sldSz\s+cx="(\d+)"\s+cy="(\d+)"/, pres_xml) do
-      [_, cx, cy] -> {String.to_integer(cx), String.to_integer(cy)}
-      _ -> {Units.default_slide_width(), Units.default_slide_height()}
-    end
+    ~r/<p:sldSz\s+cx="(\d+)"\s+cy="(\d+)"/
+    |> Regex.run(pres_xml)
+    |> to_dimensions()
   end
+
+  defp to_dimensions([_, cx, cy]), do: {String.to_integer(cx), String.to_integer(cy)}
+  defp to_dimensions(_), do: {Units.default_slide_width(), Units.default_slide_height()}
 
   defp strip_existing_slides(parts, content_types, pres_rels) do
-    # Remove slide, chart, and embedding parts from the ZIP
-    slide_pattern = ~r{^ppt/slides/slide\d+\.xml$}
-    slide_rels_pattern = ~r{^ppt/slides/_rels/slide\d+\.xml\.rels$}
-    chart_pattern = ~r{^ppt/charts/}
-    chart_rels_pattern = ~r{^ppt/charts/_rels/}
-    embedding_pattern = ~r{^ppt/embeddings/}
-
-    parts =
-      Map.reject(parts, fn {path, _} ->
-        Regex.match?(slide_pattern, path) or
-          Regex.match?(slide_rels_pattern, path) or
-          Regex.match?(chart_pattern, path) or
-          Regex.match?(chart_rels_pattern, path) or
-          Regex.match?(embedding_pattern, path)
-      end)
-
-    # Remove slide overrides from content types
-    content_types = %{
-      content_types
-      | overrides:
-          Map.reject(content_types.overrides, fn {part, _} ->
-            String.match?(part, ~r{/ppt/slides/slide\d+\.xml$}) or
-              String.match?(part, ~r{/ppt/charts/chart\d+\.xml$})
-          end)
+    {
+      strip_template_parts(parts),
+      strip_slide_overrides(content_types),
+      strip_slide_relationships(pres_rels)
     }
-
-    # Remove slide relationships from presentation rels
-    pres_rels = %{
-      pres_rels
-      | rels:
-          Enum.reject(pres_rels.rels, fn
-            {_id, type, target} ->
-              type == Constants.rt(:slide) and String.match?(target, ~r{slides/slide\d+\.xml$})
-
-            {_id, _type, _target, _ext} ->
-              false
-          end)
-    }
-
-    {parts, content_types, pres_rels}
   end
+
+  # These match on ZIP entry paths, not XML content.
+  defp strip_template_parts(parts) do
+    Map.reject(parts, fn {path, _} -> strippable_part?(path) end)
+  end
+
+  defp strippable_part?("ppt/slides/slide" <> _), do: true
+  defp strippable_part?("ppt/slides/_rels/slide" <> _), do: true
+  defp strippable_part?("ppt/charts/" <> _), do: true
+  defp strippable_part?("ppt/charts/_rels/" <> _), do: true
+  defp strippable_part?("ppt/embeddings/" <> _), do: true
+  defp strippable_part?(_), do: false
+
+  defp strip_slide_overrides(content_types) do
+    overrides = Map.reject(content_types.overrides, fn {part, _} -> slide_or_chart_override?(part) end)
+    %{content_types | overrides: overrides}
+  end
+
+  defp slide_or_chart_override?("/ppt/slides/slide" <> _), do: true
+  defp slide_or_chart_override?("/ppt/charts/chart" <> _), do: true
+  defp slide_or_chart_override?(_), do: false
+
+  defp strip_slide_relationships(pres_rels) do
+    %{pres_rels | rels: Enum.reject(pres_rels.rels, &slide_relationship?/1)}
+  end
+
+  defp slide_relationship?({_id, @slide_rel_type, "slides/slide" <> _}), do: true
+  defp slide_relationship?(_), do: false
 
   @doc """
   Adds a slide to the presentation. Returns the updated presentation.
@@ -586,10 +576,8 @@ defmodule Podium.Presentation do
     # Resolve all indices at serialization time
     prs = resolve_indices(prs)
 
-    effective_template_width = prs.template_width || @template_width
-
     parts =
-      scale_layout_coordinates(prs.template_parts, prs.slide_width, effective_template_width)
+      scale_layout_coordinates(prs.template_parts, prs.slide_width, effective_template_width(prs))
 
     # Build ref_to_index map for slide jump resolution
     ref_to_index = Map.new(prs.slides, &{&1.ref, &1.index})
@@ -1028,63 +1016,60 @@ defmodule Podium.Presentation do
   end
 
   # For custom templates: preserve the original XML structure and inject slide refs
-  defp build_custom_presentation_xml(original, prs) do
-    slide_id_list =
-      if prs.slides == [] do
-        ""
-      else
-        entries =
-          prs.slides
-          |> Enum.with_index()
-          |> Enum.map(fn {slide, idx} ->
-            slide_id = 256 + idx
-            ~s(<p:sldId id="#{slide_id}" r:id="#{slide.pres_rid}"/>)
-          end)
-          |> Enum.join()
+  defp build_custom_presentation_xml(original_xml, prs) do
+    original_xml
+    |> strip_existing_slide_id_list()
+    |> inject_slide_id_list(prs.slides)
+    |> update_slide_dimensions(prs.slide_width, prs.slide_height)
+  end
 
-        "<p:sldIdLst>#{entries}</p:sldIdLst>"
-      end
+  defp strip_existing_slide_id_list(xml) do
+    cleaned = Regex.replace(~r/<p:sldIdLst>.*?<\/p:sldIdLst>/s, xml, "")
+    Regex.replace(~r/<p:sldIdLst\s*\/>/, cleaned, "")
+  end
 
-    # Remove existing sldIdLst if present
-    xml = Regex.replace(~r/<p:sldIdLst>.*?<\/p:sldIdLst>/s, original, "")
+  defp inject_slide_id_list(xml, []), do: xml
 
-    # Also remove any empty sldIdLst self-closing tag
-    xml = Regex.replace(~r/<p:sldIdLst\s*\/>/, xml, "")
+  defp inject_slide_id_list(xml, slides) do
+    slides
+    |> build_slide_id_list_xml()
+    |> then(&inject_after_anchor(xml, &1))
+  end
 
-    # Insert new slide list after sldMasterIdLst (or notesMasterIdLst if present)
-    xml =
-      cond do
-        prs.notes_master_rid && String.contains?(xml, "</p:notesMasterIdLst>") ->
-          String.replace(xml, "</p:notesMasterIdLst>", "</p:notesMasterIdLst>" <> slide_id_list,
-            global: false
-          )
+  defp inject_after_anchor(xml, content) do
+    cond do
+      String.contains?(xml, "</p:notesMasterIdLst>") ->
+        String.replace(xml, "</p:notesMasterIdLst>", "</p:notesMasterIdLst>" <> content,
+          global: false
+        )
 
-        String.contains?(xml, "</p:notesMasterIdLst>") ->
-          String.replace(xml, "</p:notesMasterIdLst>", "</p:notesMasterIdLst>" <> slide_id_list,
-            global: false
-          )
+      String.contains?(xml, "</p:sldMasterIdLst>") ->
+        String.replace(xml, "</p:sldMasterIdLst>", "</p:sldMasterIdLst>" <> content,
+          global: false
+        )
 
-        String.contains?(xml, "</p:sldMasterIdLst>") ->
-          String.replace(xml, "</p:sldMasterIdLst>", "</p:sldMasterIdLst>" <> slide_id_list,
-            global: false
-          )
+      true ->
+        String.replace(xml, "</p:presentation>", content <> "</p:presentation>", global: false)
+    end
+  end
 
-        true ->
-          # Fallback: insert before closing tag
-          String.replace(xml, "</p:presentation>", slide_id_list <> "</p:presentation>",
-            global: false
-          )
-      end
+  defp build_slide_id_list_xml(slides) do
+    entries =
+      slides
+      |> Enum.with_index(256)
+      |> Enum.map_join(fn {slide, id} ->
+        ~s(<p:sldId id="#{id}" r:id="#{slide.pres_rid}"/>)
+      end)
 
-    # Update slide dimensions if they were overridden
-    xml =
-      Regex.replace(
-        ~r/<p:sldSz\s+cx="\d+"\s+cy="\d+"/,
-        xml,
-        ~s(<p:sldSz cx="#{prs.slide_width}" cy="#{prs.slide_height}")
-      )
+    "<p:sldIdLst>#{entries}</p:sldIdLst>"
+  end
 
-    xml
+  defp update_slide_dimensions(xml, width, height) do
+    Regex.replace(
+      ~r/<p:sldSz\s+cx="\d+"\s+cy="\d+"/,
+      xml,
+      ~s(<p:sldSz cx="#{width}" cy="#{height}")
+    )
   end
 
   defp default_text_style_xml do
@@ -1102,6 +1087,9 @@ defmodule Podium.Presentation do
 
     ~s(<p:defaultTextStyle><a:defPPr><a:defRPr lang="en-US"/></a:defPPr>#{levels}</p:defaultTextStyle>)
   end
+
+  defp effective_template_width(%__MODULE__{template_width: nil}), do: @template_width
+  defp effective_template_width(%__MODULE__{template_width: width}), do: width
 
   # --- Template coordinate scaling ---
   # The bundled template is 4:3 (9,144,000 EMU wide). When the presentation uses

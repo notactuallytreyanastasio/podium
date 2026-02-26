@@ -21,6 +21,44 @@ defmodule Podium.OPC.PackageTest do
     end
   end
 
+  describe "read_template/0" do
+    test "reads the default bundled template" do
+      {:ok, parts} = Package.read_template()
+
+      assert is_map(parts)
+      assert Map.has_key?(parts, "[Content_Types].xml")
+      assert Map.has_key?(parts, "ppt/presentation.xml")
+      assert Map.has_key?(parts, "ppt/slideMasters/slideMaster1.xml")
+    end
+  end
+
+  describe "read_template/1" do
+    test "reads a custom template from path" do
+      # Use the default template as our custom path
+      {:ok, parts} = Package.read_template(@template_path)
+
+      assert is_map(parts)
+      assert Map.has_key?(parts, "[Content_Types].xml")
+      assert Map.has_key?(parts, "ppt/presentation.xml")
+    end
+
+    test "returns error for non-existent custom template" do
+      assert {:error, _} = Package.read_template("nonexistent_template.pptx")
+    end
+
+    test "read_template/1 returns same result as read/1 for same path" do
+      {:ok, parts_read} = Package.read(@template_path)
+      {:ok, parts_template} = Package.read_template(@template_path)
+
+      assert Map.keys(parts_read) |> Enum.sort() ==
+               Map.keys(parts_template) |> Enum.sort()
+
+      for {path, content} <- parts_read do
+        assert parts_template[path] == content
+      end
+    end
+  end
+
   describe "round-trip" do
     test "unzip and rezip produces a valid pptx" do
       {:ok, original_parts} = Package.read(@template_path)
